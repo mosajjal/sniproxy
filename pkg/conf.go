@@ -101,6 +101,8 @@ type Config struct {
 
 	ACL []acl.ACL `yaml:"-"`
 
+	sniDNSAliases map[string]string
+
 	DNSClient DNSClient    `yaml:"-"`
 	Dialer    proxy.Dialer `yaml:"-"`
 	// list of interface source IPs; used to rotate source IPs when initializing connections
@@ -167,6 +169,25 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("goroutine_leak_interval must not be negative")
 	}
 
+	return nil
+}
+
+// SetSNIDNSAliases validates and installs TLS lookup rules before listeners start.
+// A leading "*." matches one or more labels, never the suffix itself.
+func (c *Config) SetSNIDNSAliases(rules map[string]string) error {
+	aliases := make(map[string]string, len(rules))
+	for pattern, target := range rules {
+		name := strings.ToLower(strings.TrimSuffix(pattern, "."))
+		target = strings.ToLower(strings.TrimSuffix(target, "."))
+		if !isValidFQDN(strings.TrimPrefix(name, "*.")) || !isValidFQDN(target) {
+			return fmt.Errorf("invalid SNI DNS alias %q -> %q", pattern, target)
+		}
+		if _, exists := aliases[name]; exists {
+			return fmt.Errorf("duplicate SNI DNS alias %q", pattern)
+		}
+		aliases[name] = target
+	}
+	c.sniDNSAliases = aliases
 	return nil
 }
 

@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -64,6 +65,25 @@ func isSelf(c *Config, ip netip.Addr) bool {
 		return true
 	}
 	return false
+}
+
+// Match once, preferring the exact name and then the longest wildcard suffix.
+func (c *Config) sniLookupName(sni string) string {
+	if len(c.sniDNSAliases) == 0 {
+		return sni
+	}
+	name := strings.ToLower(strings.TrimSuffix(sni, "."))
+	if target, ok := c.sniDNSAliases[name]; ok {
+		return target
+	}
+	for i := range name {
+		if name[i] == '.' {
+			if target, ok := c.sniDNSAliases["*"+name[i:]]; ok {
+				return target
+			}
+		}
+	}
+	return sni
 }
 
 // handleTLS handles the incoming TLS connection
@@ -124,7 +144,8 @@ func handleTLS(c *Config, conn net.Conn, l zerolog.Logger) error {
 		rAddr = connInfo.DstIP.IP
 		rPort = connInfo.DstIP.Port
 	} else {
-		rAddrTmp, err := c.DNSClient.lookupDomain(sni, c.PreferredVersion)
+		// Keep the original SNI for ACLs and the forwarded ClientHello.
+		rAddrTmp, err := c.DNSClient.lookupDomain(c.sniLookupName(sni), c.PreferredVersion)
 		if err != nil {
 			l.Warn().Err(err).Str("sni", sni).Msg("failed to resolve domain")
 			return err

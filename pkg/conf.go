@@ -182,6 +182,8 @@ func (c *Config) SetSNIDNSAliases(rules map[string]string) error {
 		if !isValidFQDN(strings.TrimPrefix(name, "*.")) || !isValidFQDN(target) {
 			return fmt.Errorf("invalid SNI DNS alias %q -> %q", pattern, target)
 		}
+		// Keep the leading dot so wildcard lookups can use a suffix of the SNI directly.
+		name = strings.TrimPrefix(name, "*")
 		if _, exists := aliases[name]; exists {
 			return fmt.Errorf("duplicate SNI DNS alias %q", pattern)
 		}

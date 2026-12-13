@@ -79,7 +79,7 @@ func (c *Config) sniLookupName(sni string) string {
 	}
 	for i := range name {
 		if name[i] == '.' {
-			if target, ok := c.sniDNSAliases["*"+name[i:]]; ok {
+			if target, ok := c.sniDNSAliases[name[i:]]; ok {
 				return target
 			}
 		}

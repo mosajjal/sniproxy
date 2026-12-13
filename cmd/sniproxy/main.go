@@ -238,6 +238,15 @@ func main() {
 	}
 
 	c.UpstreamDNS = generalConfig.String("upstream_dns")
+	if raw := generalConfig.Get("sni_dns_aliases"); raw != nil {
+		aliases := generalConfig.StringMap("sni_dns_aliases")
+		if entries, ok := raw.(map[string]any); !ok || len(entries) != len(aliases) {
+			logger.Fatal().Msg("sni_dns_aliases must map SNI patterns to DNS names")
+		}
+		if err := c.SetSNIDNSAliases(aliases); err != nil {
+			logger.Fatal().Err(err).Msg("invalid sni_dns_aliases")
+		}
+	}
 	c.UpstreamDNSOverSocks5 = generalConfig.Bool("upstream_dns_over_socks5")
 	c.UpstreamSOCKS5 = generalConfig.String("upstream_socks5")
 	c.BindDNSOverUDP = generalConfig.String("bind_dns_over_udp")

@@ -8,6 +8,11 @@ general:
   # Upsteam DNS URI. examples: Upstream DNS URI. examples: udp://1.1.1.1:53, tcp://1.1.1.1:53, tcp-tls://1.1.1.1:853, https://dns.google/dns-query
   # NOTE: if you're using SOCKS, avoid using UDP for upstream DNS
   upstream_dns: udp://8.8.8.8:53
+  # Optional TLS-only aliases for lookups via upstream_dns. Keep the original SNI.
+  # An exact name takes priority over the longest matching wildcard.
+  # sni_dns_aliases:
+  #   "example.org": "origin.example.net"
+  #   "*.example.org": "origin.example.net"
   # enable send DNS through socks5
   upstream_dns_over_socks5: false
   # Use a SOCKS proxy for upstream HTTP/HTTPS traffic. Example: socks5://admin:

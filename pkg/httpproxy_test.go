@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rcrowley/go-metrics"
 	"github.com/rs/zerolog"
@@ -93,6 +94,50 @@ func TestHandle80_HeaderFiltering(t *testing.T) {
 	// Verify non-whitelisted response headers were filtered
 	if resp.Header.Get("X-Custom-Response") != "" {
 		t.Error("X-Custom-Response header should have been filtered from response")
+	}
+}
+
+// TestHandle80_RangeHeaders checks the headers resumable downloads rely on
+// (Windows/Xbox update) and that every Set-Cookie value survives.
+func TestHandle80_RangeHeaders(t *testing.T) {
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Add("Set-Cookie", "a=1")
+		w.Header().Add("Set-Cookie", "b=2")
+		http.ServeContent(w, r, "blob", time.Time{}, strings.NewReader("0123456789"))
+	}))
+	defer origin.Close()
+
+	originHost := strings.TrimPrefix(origin.URL, "http://")
+	transport := &http.Transport{
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			return net.Dial("tcp", originHost)
+		},
+	}
+	handler := handle80(newTestConfig(), testLogger(), transport)
+
+	req := httptest.NewRequest("GET", "http://test.example.com/blob", nil)
+	req.Header.Set("Range", "bytes=2-5")
+	w := httptest.NewRecorder()
+	handler(w, req)
+
+	resp := w.Result()
+	defer func() { _ = resp.Body.Close() }()
+	body, _ := io.ReadAll(resp.Body)
+
+	if resp.StatusCode != http.StatusPartialContent {
+		t.Fatalf("expected 206, got %d", resp.StatusCode)
+	}
+	if string(body) != "2345" {
+		t.Errorf("expected body 2345, got %q", body)
+	}
+	if got := resp.Header.Get("Content-Range"); got != "bytes 2-5/10" {
+		t.Errorf("Content-Range = %q", got)
+	}
+	if got := resp.Header.Get("Content-Length"); got != "4" {
+		t.Errorf("Content-Length = %q", got)
+	}
+	if got := resp.Header.Values("Set-Cookie"); len(got) != 2 {
+		t.Errorf("Set-Cookie = %v, want 2 values", got)
 	}
 }
 

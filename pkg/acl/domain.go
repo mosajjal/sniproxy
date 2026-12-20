@@ -24,6 +24,7 @@ type domain struct {
 	routePrefixes   *tst.TernarySearchTree
 	routeSuffixes   *tst.TernarySearchTree
 	routeFQDNs      map[string]uint8
+	routePatterns   []string
 	logger          *zerolog.Logger
 	priority        uint
 	stopCh          chan struct{}
@@ -61,6 +62,12 @@ func (d *domain) inDomainList(fqdn string) bool {
 	if longestSuffix := d.routeSuffixes.GetLongestPrefix(reverse(fqdnLower)); longestSuffix != nil {
 		// check if the longest suffix is present in the type hashtable as a suffix
 		if d.routeFQDNs[longestSuffix.(string)] == matchSuffix {
+			return false
+		}
+	}
+	// check for substring match. e.g. ".nintendo." matches "www.nintendo.com."
+	for _, p := range d.routePatterns {
+		if strings.Contains(fqdnLower, p) {
 			return false
 		}
 	}
@@ -112,6 +119,7 @@ func (d *domain) LoadDomainsCsv(Filename string) error {
 	newPrefixes := tst.New()
 	newSuffixes := tst.New()
 	newFQDNs := make(map[string]uint8)
+	var newPatterns []string
 
 	for scanner.Scan() {
 		lowerCaseLine := strings.ToLower(scanner.Text())
@@ -129,6 +137,8 @@ func (d *domain) LoadDomainsCsv(Filename string) error {
 			newSuffixes.Insert(reverse(fqdn[0]), fqdn[0])
 		case "fqdn":
 			newFQDNs[fqdn[0]] = matchFQDN
+		case "pattern":
+			newPatterns = append(newPatterns, fqdn[0])
 		default:
 			d.logger.Info().Msg(lowerCaseLine + " is not a valid line, assuming FQDN")
 			newFQDNs[fqdn[0]] = matchFQDN
@@ -140,9 +150,10 @@ func (d *domain) LoadDomainsCsv(Filename string) error {
 	d.routePrefixes = newPrefixes
 	d.routeSuffixes = newSuffixes
 	d.routeFQDNs = newFQDNs
+	d.routePatterns = newPatterns
 	d.mu.Unlock()
 
-	d.logger.Info().Msgf("%s loaded with %d prefix, %d suffix and %d fqdn", Filename, newPrefixes.Len(), newSuffixes.Len(), len(newFQDNs)-newPrefixes.Len()-newSuffixes.Len())
+	d.logger.Info().Msgf("%s loaded with %d prefix, %d suffix, %d pattern and %d fqdn", Filename, newPrefixes.Len(), newSuffixes.Len(), len(newPatterns), len(newFQDNs)-newPrefixes.Len()-newSuffixes.Len())
 
 	return nil
 }

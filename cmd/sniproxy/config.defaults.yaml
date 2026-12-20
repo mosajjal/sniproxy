@@ -102,6 +102,7 @@ acl:
     # priority of the domain filter. lower priority means it's checked first. if multiple filters have the same priority, they're checked in random order
     priority: 20
     # Path to the domain list. eg: /tmp/domainlist.csv. Look at the example file for the format.
+    # Line format: "<value>,<type>". type: fqdn, prefix, suffix, or pattern (substring match, e.g. ".nintendo.,pattern")
     path:
     # Interval to re-fetch the domain list
     refresh_interval: 1h0m0s

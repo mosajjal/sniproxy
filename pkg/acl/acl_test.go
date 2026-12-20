@@ -212,3 +212,35 @@ func mockConnInfo(srcIP string, domain string) *ConnInfo {
 		Domain: domain,
 	}
 }
+
+// TestDomainPattern checks the "pattern" entry type, which matches a
+// substring anywhere in the FQDN (issue #214).
+func TestDomainPattern(t *testing.T) {
+	csv := ".nintendo.,pattern\nsony,pattern\n"
+	path := t.TempDir() + "/domains.csv"
+	if err := os.WriteFile(path, []byte(csv), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	d := &domain{logger: &logger}
+	if err := d.LoadDomainsCsv(path); err != nil {
+		t.Fatal(err)
+	}
+
+	// inDomainList returns false when the domain is listed
+	cases := map[string]bool{
+		"www.nintendo.com":     true,
+		"www.nintendo.com.hk":  true,
+		"play.NINTENDO.jp":     true,
+		"nintendo.com":         false,
+		"nintendo.jp":          false,
+		"playstation.sony.com": true,
+		"sonymusic.net":        true,
+		"example.com":          false,
+	}
+	for fqdn, listed := range cases {
+		if got := !d.inDomainList(fqdn); got != listed {
+			t.Errorf("%s: listed=%v, want %v", fqdn, got, listed)
+		}
+	}
+}

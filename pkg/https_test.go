@@ -6,7 +6,97 @@ import (
 	"net/netip"
 	"strconv"
 	"testing"
+
+	rdns "github.com/folbricht/routedns"
+	"github.com/miekg/dns"
+	"github.com/rs/zerolog"
 )
+
+func TestSNIDNSAliases(t *testing.T) {
+	c := &Config{}
+	if err := c.SetSNIDNSAliases(map[string]string{
+		"Example.org.":        "Origin.Example.net.",
+		"*.Example.ORG":       "shared.example.net",
+		"*.sub.example.org":   "sub.example.net",
+		"api.sub.example.org": "api.example.net",
+		"origin.example.net":  "second.example.net",
+		"*.only.example.net":  "other.example.net",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{
+		"example.org":          "origin.example.net",
+		"X.Example.Org":        "shared.example.net",
+		"x.y.example.org":      "shared.example.net",
+		"x.y.sub.example.org":  "sub.example.net",
+		"api.sub.example.org":  "api.example.net",
+		"only.example.net":     "only.example.net",
+		"api.only.example.net": "other.example.net",
+		"notexample.org":       "notexample.org",
+		"example.org.invalid":  "example.org.invalid",
+		"Other.net":            "Other.net",
+	} {
+		if got := c.sniLookupName(name); got != want {
+			t.Errorf("sniLookupName(%q) = %q, want %q", name, got, want)
+		}
+	}
+}
+
+func TestInvalidSNIDNSAliases(t *testing.T) {
+	const wildcard = "*.example.org"
+	for _, rules := range []map[string]string{
+		{"*": "example.org"},
+		{"a.*.example.org": "example.net"},
+		{wildcard: "*.example.net"},
+		{wildcard: "192.0.2.57"},
+		{wildcard: "example.net:443"},
+		{wildcard: ""},
+		{"example.org": "one.example.net", "EXAMPLE.ORG.": "two.example.net"},
+	} {
+		var c Config
+		if err := c.SetSNIDNSAliases(rules); err == nil {
+			t.Errorf("accepted invalid rules %v", rules)
+		}
+	}
+}
+
+type aliasResolver struct {
+	questions []dns.Question
+}
+
+func (r *aliasResolver) String() string { return "alias-test" }
+
+func (r *aliasResolver) Resolve(q *dns.Msg, _ rdns.ClientInfo) (*dns.Msg, error) {
+	r.questions = append(r.questions, q.Question...)
+	reply := new(dns.Msg).SetReply(q)
+	// Deliberately return loopback so the normal local-address check stops the dial.
+	reply.Answer = []dns.RR{&dns.A{
+		Hdr: dns.RR_Header{Name: q.Question[0].Name, Rrtype: dns.TypeA, Class: dns.ClassINET},
+		A:   net.IPv4(127, 0, 0, 1),
+	}}
+	return reply, nil
+}
+
+func TestHandleTLSAliasUsesConfiguredResolver(t *testing.T) {
+	c := newTestConfig()
+	resolver := &aliasResolver{}
+	c.DNSClient = DNSClient{Resolver: resolver, C: c}
+	if err := c.SetSNIDNSAliases(map[string]string{"*.example.org": "origin.example.net"}); err != nil {
+		t.Fatal(err)
+	}
+	client, server := net.Pipe()
+	defer client.Close()
+	go func() { _, _ = client.Write(buildClientHello("a.b.example.org")) }()
+	if err := handleTLS(c, server, zerolog.Nop()); err != nil {
+		t.Fatal(err)
+	}
+	if len(resolver.questions) != 1 || resolver.questions[0].Name != "origin.example.net." {
+		t.Fatalf("unexpected upstream queries: %v", resolver.questions)
+	}
+	if c.ProxiedHTTPS.Count() != 0 {
+		t.Fatal("aliased loopback address was proxied")
+	}
+}
 
 func TestIsSelf(t *testing.T) {
 	cfg := &Config{

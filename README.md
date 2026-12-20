@@ -61,6 +61,25 @@ You can also override any setting with environment variables using the `SNIPROXY
 SNIPROXY_GENERAL__BIND_DNS_OVER_UDP=0.0.0.0:5555
 ```
 
+### TLS upstream DNS aliases
+
+Use `general.sni_dns_aliases` when several TLS sites share a dynamically resolved
+destination. The proxy checks the original SNI against its ACLs, looks up the
+selected name via `upstream_dns`, and forwards the original TLS ClientHello.
+
+```yaml
+general:
+  sni_dns_aliases:
+    "example.org": "origin.example.net"
+    "*.example.org": "origin.example.net"
+```
+
+`*.example.org` matches both `a.example.org` and `a.b.example.org`. List the apex
+separately. Exact names win, followed by the longest matching wildcard suffix.
+Matching ignores case and applies once. Targets must be DNS names without ports.
+Keep the client-facing domains in the usual ACL. Aliases leave DNS replies and
+plain HTTP unchanged. An existing ACL destination override takes precedence.
+
 ## Ports
 
 sniproxy needs ports 80, 443, and 53 by default. On Ubuntu, systemd-resolved often squats on port 53. Either disable it or change its stub listener:

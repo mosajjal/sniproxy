@@ -15,6 +15,7 @@
 package sniproxy
 
 import (
+	"bytes"
 	"fmt"
 	"regexp"
 )
@@ -73,10 +74,11 @@ func getSNIBlock(data []byte) ([]byte, error) {
 				return []byte{}, fmt.Errorf("SNI block too short")
 			}
 			sniLength := lengthFromData(sni, 0)
-			if sniLength+2 > len(sni) {
+			hostname := bytes.NewBuffer(sni[2:]).Next(sniLength)
+			if len(hostname) != sniLength {
 				return []byte{}, fmt.Errorf("SNI length %d exceeds available data %d", sniLength, len(sni)-2)
 			}
-			return sni[2 : sniLength+2], nil
+			return hostname, nil
 		}
 		index = endIndex
 	}
@@ -95,10 +97,10 @@ func getSNBlock(data []byte) ([]byte, error) {
 	}
 
 	extensionLength := lengthFromData(data, index)
-	if extensionLength+2 > len(data) {
+	data = bytes.NewBuffer(data[2:]).Next(extensionLength)
+	if len(data) != extensionLength {
 		return []byte{}, fmt.Errorf("extension looks bonkers")
 	}
-	data = data[2 : extensionLength+2]
 
 	for index+4 < len(data) {
 		length := lengthFromData(data, index+2)
